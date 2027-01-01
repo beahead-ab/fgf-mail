@@ -175,6 +175,7 @@ struct Textyta: View {
     @State private var hojd: CGFloat = 0
     /// Platsen för slutet av texten bland rutorna.
     private let slut = -1
+    private let knapp = -2
 
     private var storlek: CGFloat { skarm.skriver ? max(matt.stor ? 64 : 44, matt.text(flode.inst.steg)) : matt.text(flode.inst.steg) }
     private var radhojd: CGFloat { UIFont(name: "AtkinsonHyperlegible-Regular", size: storlek)?.lineHeight ?? storlek * 1.3 }
@@ -209,7 +210,7 @@ struct Textyta: View {
 
     private func bladdra(_ rulle: ScrollViewProxy) {
         // Det första stycket som inte syns helt hamnar överst.
-        guard let (k, r) = rutor.filter({ $0.key != slut && $0.value.maxY > hojd + 1 }).min(by: { $0.key < $1.key }) else { rulle.scrollTo("slut", anchor: .bottom); return }
+        guard let (k, r) = rutor.filter({ $0.key >= 0 && $0.value.maxY > hojd + 1 }).min(by: { $0.key < $1.key }) else { rulle.scrollTo("slut", anchor: .bottom); return }
         if r.minY > 8 || r.height <= hojd { rulle.scrollTo(k, anchor: .top); return }
         // Ett stycke som är längre än skärmen bläddras ett antal hela rader i taget.
         let rad = radhojd + mellan
@@ -241,6 +242,7 @@ struct Textyta: View {
                                 .contentShape(.rect)
                         }
                         .buttonStyle(TryckStil()).padding(.horizontal, 10).accessibilityIdentifier("lasHela")
+                        .background(GeometryReader { g in Color.clear.preference(key: Rutor.self, value: [knapp: g.frame(in: .named("text"))]) })
                     }
                     Color.clear.frame(height: 1).id("slut")
                         .background(GeometryReader { g in Color.clear.preference(key: Rutor.self, value: [slut: g.frame(in: .named("text"))]) })
@@ -251,19 +253,31 @@ struct Textyta: View {
             .coordinateSpace(name: "text")
             .onPreferenceChange(Rutor.self) { r in Task { @MainActor in rutor = r } }
             .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in hojd = h } })
-            .mask(alignment: .top) { GeometryReader { g in Rectangle().frame(height: synligHojd(g.size.height)) } }
+            .mask(alignment: .top) {
+                GeometryReader { g in
+                    let s = synligt(g.size.height)
+                    Rectangle().frame(height: max(0, s.till - s.fran)).offset(y: s.fran)
+                }
+            }
             .onChange(of: flode.laser) { _, k in if let k, flode.inst.lage != .stort { rulle.scrollTo(k, anchor: .top) } }
             .onChange(of: flode.plats) { _, _ in rulle.scrollTo(0, anchor: .top) }
             .onChange(of: flode.skrivet) { _, _ in rulle.scrollTo("slut", anchor: .bottom) }
             .onChange(of: flode.hort) { _, _ in rulle.scrollTo("slut", anchor: .bottom) }
     }
 
-    /// Klipper bort en halv rad längst ner, så att inga avhuggna bokstäver syns.
-    private func synligHojd(_ hojd: CGFloat) -> CGFloat {
-        for (k, r) in rutor where k != slut && r.minY < hojd && r.maxY > hojd + 1 {
-            let rader = ((hojd - r.minY - mellan / 4) / (radhojd + mellan)).rounded(.down)
-            return max(0, r.minY + rader * (radhojd + mellan) + mellan / 4)
+    /// Klipper bort halva rader och knappar överst och längst ner, så att inga avhuggna bokstäver syns.
+    private func synligt(_ hojd: CGFloat) -> (fran: CGFloat, till: CGFloat) {
+        var fran: CGFloat = 0, till = hojd
+        let rad = radhojd + mellan
+        for (k, r) in rutor where k != slut {
+            if r.minY < hojd, r.maxY > hojd + 1 {
+                let rader = ((hojd - r.minY - mellan / 4) / rad).rounded(.down)
+                till = min(till, k == knapp ? r.minY : max(0, r.minY + rader * rad + mellan / 4))
+            }
+            if k != knapp, r.minY < -mellan / 2, r.maxY > 0 {
+                fran = min(r.maxY, r.minY + ((-r.minY - mellan / 2) / rad).rounded(.up) * rad)
+            }
         }
-        return hojd
+        return (max(0, fran), till)
     }
 }
