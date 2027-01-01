@@ -1,0 +1,136 @@
+name: Appen
+
+# Logiken testas på Linux vid varje push. En push startar aldrig en Mac. Det gör
+# bara en etikett, i samma stund som den sätts, och då en enda gång: "bygg"
+# bygger appen, "alla prov" kör dessutom tryckproven och skärmbilderna på iPhone
+# och iPad. Ta bort etiketten och sätt den igen för en ny körning.
+on:
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Kör också alla tryckprov och skärmbilder
+        type: boolean
+        default: false
+  # testflight.yml kör allt före en leverans.
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: false
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/ios.yml"]
+concurrency:
+  # Etiketten är med, så att en push inte avbryter ett Mac-prov som är igång.
+  group: ios-${{ github.workflow }}-${{ github.ref }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  core:
+    name: Logiken
+    if: github.event.action != 'labeled' || contains(fromJSON('["bygg", "alla prov"]'), github.event.label.name)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container: swift:6.2-noble
+    steps:
+      - uses: actions/checkout@v7
+      - run: swift test
+        working-directory: ios/Core
+  app:
+    name: Appen (${{ matrix.phone }})
+    needs: core
+    if: >-
+      github.event_name == 'workflow_dispatch' || inputs.full ||
+      (github.event.action == 'labeled' && contains(fromJSON('["bygg", "alla prov"]'), github.event.label.name))
+    runs-on: xcode-27
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        phone: ${{ fromJSON((inputs.full || github.event.label.name == 'alla prov') && '["iphone","ipad"]' || '["bygge"]') }}
+    env:
+      FULL: ${{ matrix.phone != 'bygge' }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Skapa projektfilen
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          cd ios && xcodegen generate
+      - name: Bygg för simulatorn
+        run: |
+          log="$RUNNER_TEMP/bygge.log"
+          if ! xcodebuild build-for-testing -project ios/FGFMail.xcodeproj -scheme FGFMail -configuration Debug \
+              -destination "generic/platform=iOS Simulator" -derivedDataPath "$RUNNER_TEMP/build" \
+              -IDEBuildingContinueBuildingAfterErrors=YES ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO > "$log" 2>&1; then
+            grep -E "(error|fatal error):" "$log" | sort -u | head -n 150 || true
+            tail -n 30 "$log"
+            exit 1
+          fi
+          grep -E "/ios/(App|Core)/.*warning:" "$log" | sort -u | head -n 60 || true
+      - name: Tryckprov och skärmbilder
+        if: env.FULL == 'true'
+        run: |
+          pattern="iPhone \d+ Pro"
+          if [ "${{ matrix.phone }}" = ipad ]; then pattern="iPad.*"; fi
+          udid=$(xcrun simctl list devices available -j | python3 ios/scripts/pick-simulator.py "$pattern")
+          xcrun simctl list devices available | grep "$udid"
+          mkdir -p "$RUNNER_TEMP/bilder"
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          xcrun simctl status_bar "$udid" override --time "09:41" --batteryState charged --batteryLevel 100 || true
+          log="$RUNNER_TEMP/prov.log"
+          status=0
+          TEST_RUNNER_SHOTS="$RUNNER_TEMP/bilder" xcodebuild test-without-building -project ios/FGFMail.xcodeproj -scheme FGFMail \
+            -configuration Debug -destination "platform=iOS Simulator,id=$udid" -derivedDataPath "$RUNNER_TEMP/build" \
+            -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 || status=1
+          grep -E "^Test Case .*(passed|failed|skipped)|error:|Executed [0-9]+ test" "$log" | cut -c1-600 | sort -u || true
+          exit $status
+      # Bilderna är av påhittade mejl. De skrivs i loggen så att de går att granska utan att ladda ner något.
+      - name: Skärmbilder i loggen
+        if: always() && env.FULL == 'true'
+        run: |
+          cd "$RUNNER_TEMP/bilder"
+          for f in *.png; do
+            [ -f "$f" ] || continue
+            sips -s format jpeg -s formatOptions 60 -Z 1000 "$f" --out bild.jpg > /dev/null
+            echo "BEGIN-IMAGE ${f%.png}"
+            base64 -b 200 -i bild.jpg
+            echo "END-IMAGE"
+          done
+          rm -f bild.jpg
+      - uses: actions/upload-artifact@v7
+        if: always() && env.FULL == 'true'
+        with:
+          name: bilder-${{ matrix.phone }}
+          path: ${{ runner.temp }}/bilder
+          retention-days: 14
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: loggar-${{ matrix.phone }}
+          path: ${{ runner.temp }}/*.log
+          retention-days: 7
+  # Märket som testflight.yml letar efter. Det sparas bara när proven har gått igenom på båda.
+  marker:
+    name: Märk som provad
+    needs: app
+    if: needs.app.result == 'success' && (inputs.full || github.event.label.name == 'alla prov')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - id: print
+        run: |
+          print=$(.github/scripts/appens-avtryck.sh)
+          echo "$print" > provad.txt
+          echo "print=$print" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: alla-prov-${{ steps.print.outputs.print }}
+          path: provad.txt
+          retention-days: 30
+          overwrite: true
