@@ -73,7 +73,8 @@ final class Skenat: @unchecked Sendable {
 
 @Suite struct OpenAITester {
     static func svar(_ s: String) -> String {
-        String(decoding: try! JSONSerialization.data(withJSONObject: ["choices": [["message": ["content": s]]]]), as: UTF8.self)
+        let text = String(decoding: try! JSONSerialization.data(withJSONObject: ["type": "response.output_text.done", "text": s]), as: UTF8.self)
+        return "event: x\ndata: \(text)\n\ndata: {\"type\":\"response.completed\",\"response\":{\"error\":null}}\n\n"
     }
 
     @Test func felSiffraGerNyttForsokOchVarning() async throws {

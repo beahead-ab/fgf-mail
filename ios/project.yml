@@ -39,6 +39,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: se.goodstuff.fgfmail
         INFOPLIST_FILE: App/Info.plist
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Koden från Google som följer med bygget. Den sätts av leveransen och står aldrig här.
+        GOOGLE_CLIENT_ID: ""
 
   FGFMailUITests:
     type: bundle.ui-testing

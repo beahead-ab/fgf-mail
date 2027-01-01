@@ -155,6 +155,43 @@ final class FGFMailUITests: XCTestCase {
         bild("22-bred-text")
     }
 
+    /// Den som hjälper till ställer in appen, en sak per skärm, och ändrar sedan en sak.
+    @MainActor func testStallIn() throws {
+        starta("-stallin")
+        rubrik("Mejlen")
+        bild("23-mejlen")
+        try app.performAccessibilityAudit(for: [.contrast, .hitRegion, .sufficientElementDescription, .trait])
+        tryck("google")
+        rubrik("Hjälpen")
+        bild("24-hjalpen")
+        tryck("egenNyckel")
+        rubrik("Egen nyckel")
+        bild("25-nyckel")
+        tryck("klar")
+        XCTAssertTrue(app.staticTexts["besked"].waitForExistence(timeout: 5))
+        tryck("tillbaka")
+        tryck("chatgpt")
+        rubrik("Vem hjälper till?")
+        bild("26-ring")
+        tryck("kontakter")
+        XCTAssertTrue(app.buttons["fortsatt"].waitForExistence(timeout: 5))
+        bild("27-ring-vald")
+        tryck("fortsatt")
+        rubrik("Nästan klart")
+        bild("28-lov")
+        tryck("fortsatt")
+        rubrik("Hej!")
+        app.staticTexts["rubrik"].press(forDuration: 3.5)
+        rubrik("Inställningar")
+        bild("29-installningar")
+        tryck("radRing")
+        rubrik("Vem hjälper till?")
+        tryck("fortsatt")
+        rubrik("Inställningar")
+        tryck("klar")
+        rubrik("Hej!")
+    }
+
     /// Xcodes egen granskning av kontrast, tryckytor och beskrivningar för VoiceOver.
     @MainActor func testTillganglighet() throws {
         starta()

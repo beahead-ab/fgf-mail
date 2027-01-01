@@ -1,13 +1,15 @@
 import AuthenticationServices
 import Contacts
+import ContactsUI
 import CryptoKit
 import FGFCore
+import SafariServices
 import Security
 import UIKit
 
 /// Nycklarna ligger i telefonens nyckelring, aldrig i en fil.
 enum Nyckelring {
-    enum Namn: String, CaseIterable { case openAI, google, googleKlient }
+    enum Namn: String, CaseIterable { case openAI, google, googleKlient, chatGPT, enhet }
 
     private static func fraga(_ n: Namn) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "fgf-mail", kSecAttrAccount as String: n.rawValue]
@@ -34,9 +36,8 @@ final class GoogleWebb: NSObject, ASWebAuthenticationPresentationContextProvidin
     private var session: ASWebAuthenticationSession?
 
     func loggaIn(klientID: String) async throws -> String {
-        func slump(_ n: Int) -> Data { Data((0..<n).map { _ in UInt8.random(in: .min ... .max) }) }
-        guard let g = GoogleInloggning(klientID: klientID, slump: slump(48), tillstand: slump(16)) else { throw Fel.annat("Klient-id:t ska sluta på .apps.googleusercontent.com") }
-        let utmaning = Data(SHA256.hash(data: Data(g.verifierare.utf8))).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        guard let g = GoogleInloggning(klientID: klientID, slump: Fonster.slump(48), tillstand: Fonster.slump(16)) else { throw Fel.annat("Koden ska sluta på .apps.googleusercontent.com") }
+        let utmaning = Fonster.utmaning(g.verifierare)
         let svar: URL = try await withCheckedThrowingContinuation { c in
             let s = ASWebAuthenticationSession(url: g.adress(utmaning: utmaning), callbackURLScheme: g.schema) { url, fel in
                 if let url { c.resume(returning: url) } else { c.resume(throwing: fel ?? Fel.utloggad) }
@@ -51,6 +52,110 @@ final class GoogleWebb: NSObject, ASWebAuthenticationPresentationContextProvidin
 
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
+    }
+}
+
+@MainActor
+enum Fonster {
+    /// Det som ligger överst på skärmen, att visa nästa sak ovanpå.
+    static var overst: UIViewController? {
+        var v = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first?.rootViewController
+        while let n = v?.presentedViewController { v = n }
+        return v
+    }
+
+    nonisolated static func slump(_ n: Int) -> Data { Data((0..<n).map { _ in UInt8.random(in: .min ... .max) }) }
+
+    nonisolated static func utmaning(_ verifierare: String) -> String {
+        Data(SHA256.hash(data: Data(verifierare.utf8))).base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+    }
+}
+
+/// Inloggningen med ChatGPT. Svaret kommer till en adress i den egna enheten, och den når bara webbläsaren inne i appen.
+@MainActor
+final class ChatGPTWebb: NSObject, SFSafariViewControllerDelegate {
+    private var avbryt: (() -> Void)?
+
+    func loggaIn() async throws -> ChatGPTKonto {
+        guard let overst = Fonster.overst else { throw Fel.utloggad }
+        let slinga = try Slinga()
+        let port = try await slinga.starta()
+        var enhet = Nyckelring.las(.enhet) ?? ""
+        if enhet.isEmpty {
+            enhet = "urn:uuid:" + UUID().uuidString.lowercased()
+            Nyckelring.spara(enhet, .enhet)
+        }
+        let i = ChatGPTInloggning(port: port, enhet: enhet) { Fonster.slump(32) }
+        let safari = SFSafariViewController(url: i.adress(utmaning: Fonster.utmaning(i.verifierare)))
+        safari.delegate = self
+        avbryt = { slinga.stoppa() }
+        overst.present(safari, animated: true)
+        defer {
+            avbryt = nil
+            safari.dismiss(animated: true)
+        }
+        let svar: URL
+        do { svar = try await slinga.svar() } catch { throw Fel.utloggad }
+        return try await i.konto(ur: svar)
+    }
+
+    func safariViewControllerDidFinish(_ controller: SFSafariViewController) { avbryt?() }
+}
+
+/// Det som appen behöver för att nå Gmail och ChatGPT.
+enum Uppgifter {
+    /// Koden från Google. Den som kom från datorn går före den som följde med bygget.
+    static var googleKlient: String? {
+        if let egen = Nyckelring.las(.googleKlient) { return egen }
+        let med = (Bundle.main.object(forInfoDictionaryKey: "GoogleKlientID") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return med.hasSuffix(".apps.googleusercontent.com") ? med : nil
+    }
+
+    static var konto: ChatGPTKonto? {
+        Nyckelring.las(.chatGPT).flatMap { try? JSONDecoder().decode(ChatGPTKonto.self, from: Data($0.utf8)) }
+    }
+
+    static var harHjarna: Bool { konto != nil || Nyckelring.las(.openAI) != nil }
+
+    static func hjarna() -> OpenAI? {
+        if let konto { return OpenAI(konto: ChatGPTNyckel(konto) { spara($0) }) }
+        return Nyckelring.las(.openAI).map { OpenAI(nyckel: $0) }
+    }
+
+    static func spara(_ k: ChatGPTKonto) {
+        if let d = try? JSONEncoder().encode(k) { Nyckelring.spara(String(decoding: d, as: UTF8.self), .chatGPT) }
+    }
+}
+
+/// Väljer en person med telefonnummer i kontakterna. Kräver inget lov, för appen får bara veta det som väljs.
+@MainActor
+final class Kontaktvaljare: NSObject, CNContactPickerDelegate {
+    private var vantar: CheckedContinuation<(namn: String, nummer: String)?, Never>?
+
+    func valj() async -> (namn: String, nummer: String)? {
+        guard let overst = Fonster.overst, vantar == nil else { return nil }
+        let v = CNContactPickerViewController()
+        v.delegate = self
+        v.displayedPropertyKeys = [CNContactPhoneNumbersKey]
+        v.predicateForEnablingContact = NSPredicate(format: "phoneNumbers.@count > 0")
+        v.predicateForSelectionOfContact = NSPredicate(format: "phoneNumbers.@count == 1")
+        return await withCheckedContinuation { c in
+            vantar = c
+            overst.present(v, animated: true)
+        }
+    }
+
+    private func svara(_ k: CNContact, _ nummer: CNPhoneNumber?) {
+        let namn = k.givenName.isEmpty ? k.familyName : k.givenName
+        vantar?.resume(returning: nummer.map { (namn: namn, nummer: $0.stringValue) })
+        vantar = nil
+    }
+
+    func contactPicker(_ picker: CNContactPickerViewController, didSelect contact: CNContact) { svara(contact, contact.phoneNumbers.first?.value) }
+    func contactPicker(_ picker: CNContactPickerViewController, didSelect contactProperty: CNContactProperty) { svara(contactProperty.contact, contactProperty.value as? CNPhoneNumber) }
+    func contactPickerDidCancel(_ picker: CNContactPickerViewController) {
+        vantar?.resume(returning: nil)
+        vantar = nil
     }
 }
 

@@ -59,13 +59,7 @@ public struct GoogleInloggning: Sendable {
     }
 
     static func token(_ falt: [String: String], _ transport: Transport) async throws -> Token {
-        var f = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!, timeoutInterval: 30)
-        f.httpMethod = "POST"
-        f.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        var ok = CharacterSet.alphanumerics
-        ok.insert(charactersIn: "-._~")
-        f.httpBody = Data(falt.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value.addingPercentEncoding(withAllowedCharacters: ok) ?? "")" }.joined(separator: "&").utf8)
-        let (data, kod) = try await transport(f)
+        let (data, kod) = try await transport(.formular("https://oauth2.googleapis.com/token", falt))
         if kod == 400 || kod == 401 { throw Fel.utloggad }
         guard kod == 200 else { throw Fel.annat("Google \(kod)") }
         return try JSONDecoder().decode(Token.self, from: data)
@@ -119,6 +113,14 @@ public actor Gmail: Brevlada {
             }
             forsok += 1
         }
+    }
+
+    /// Förnamnet som står som avsändare i Gmail, så att ingen behöver skriva in det.
+    public func fornamn() async -> String {
+        struct Avsandare: Decodable { struct Rad: Decodable { var displayName: String?; var isPrimary: Bool? }; var sendAs: [Rad] }
+        guard let d = try? await anropa("settings/sendAs"), let s = try? JSONDecoder().decode(Avsandare.self, from: d) else { return "" }
+        let namn = s.sendAs.first { $0.isPrimary == true }?.displayName ?? ""
+        return namn.contains("@") ? "" : String(namn.split(separator: " ").first ?? "")
     }
 
     // MARK: Hämta

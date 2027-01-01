@@ -11,7 +11,9 @@ struct FGFMailApp: App {
             Group {
                 if app.stallerIn { InstallningVy(app: app) } else { SkarmVy(app: app, flode: app.flode) }
             }
-            .preferredColorScheme(app.stallerIn ? nil : app.flode.inst.ljus ? .light : .dark)
+            .preferredColorScheme(app.stallerIn || !app.flode.inst.ljus ? .dark : .light)
+            // Rutan från datorn tas bara emot medan appen ställs in.
+            .onOpenURL { url in if app.stallerIn, let f = Forberedelse(url) { app.forberett = f } }
             .onChange(of: fas) { gammal, ny in
                 if ny == .background { app.bort() }
                 if ny == .active, gammal != .active, app.varBorta { app.tillbaka() }
@@ -25,6 +27,12 @@ struct FGFMailApp: App {
 final class AppLage {
     let flode: Flode
     var stallerIn = false
+    /// Det som kom från datorn och väntar på ett ja.
+    var forberett: Forberedelse?
+    /// Påhittade konton, för proven och skärmbilderna.
+    var pahitt: Bool { pahittStart != nil }
+    @ObservationIgnored var pahittKlart = false
+    @ObservationIgnored private var pahittStart: (() -> Void)?
     private(set) var varBorta = false
     private let lager: any Lager
     @ObservationIgnored private lazy var provrost = Upplasare()
@@ -33,9 +41,11 @@ final class AppLage {
         #if DEBUG
         if let demo = Demo.fran(CommandLine.arguments) {
             lager = MinnesLager()
-            flode = Flode(lager: lager, rost: demo, oron: demo)
-            demo.satt(flode)
-            flode.starta(brevlada: Ovningslada(), hjarna: demo)
+            let f = Flode(lager: lager, rost: demo, oron: demo)
+            flode = f
+            demo.satt(f)
+            pahittStart = { f.starta(brevlada: Ovningslada(), hjarna: demo) }
+            if CommandLine.arguments.contains("-stallin") { stallerIn = true } else { starta() }
             return
         }
         #endif
@@ -52,14 +62,20 @@ final class AppLage {
             let rent = nummer.filter { $0.isNumber || $0 == "+" }
             if let url = URL(string: "tel:" + rent) { UIApplication.shared.open(url) }
         }
-        if Nyckelring.las(.openAI) == nil || Nyckelring.las(.google) == nil { stallerIn = true } else { starta() }
+        starta()
     }
 
     /// Kallas när inställningarna är klara och varje gång appen startas.
     func starta() {
-        guard let openAI = Nyckelring.las(.openAI), let google = Nyckelring.las(.google), let klient = Nyckelring.las(.googleKlient) else { stallerIn = true; return }
+        if let pahittStart {
+            stallerIn = false
+            pahittKlart = true
+            pahittStart()
+            return
+        }
+        guard let google = Nyckelring.las(.google), let klient = Uppgifter.googleKlient, let hjarna = Uppgifter.hjarna() else { stallerIn = true; return }
         stallerIn = false
-        flode.starta(brevlada: Gmail(klientID: klient, nyckel: google), hjarna: OpenAI(nyckel: openAI))
+        flode.starta(brevlada: Gmail(klientID: klient, nyckel: google), hjarna: hjarna)
         Task { flode.kontakter = await Kontakter.hamta() }
     }
 

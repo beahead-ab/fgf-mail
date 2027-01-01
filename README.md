@@ -4,7 +4,8 @@ En mycket enkel mailapp för den som har svårt att läsa. Mejlen sammanfattas,
 visas med stor text och läses upp. Svaret pratas in, skrivs rent och läses
 tillbaka innan det skickas. Byggd i Swift för iPhone och iPad, iOS 17 och senare.
 
-Appen har ingen server. Den pratar direkt med Gmail och OpenAI.
+Appen har ingen server. Den pratar direkt med Gmail och OpenAI, med användarens
+egna inloggningar.
 
 ## Så är den byggd
 
@@ -37,19 +38,42 @@ Prova frågorna till AI:n mot riktiga OpenAI (kostar någon krona):
 
 ## Ställa in appen på en telefon
 
-Görs en gång av den som hjälper till. Öppna sidan igen genom att hålla in
-rubriken på första skärmen i tre sekunder.
+Görs en gång av den som hjälper till. Appen frågar om en sak per skärm:
 
-1. **Google.** Öppna <https://console.cloud.google.com/auth/overview/personal>
-   med det Gmail-konto som appen ska läsa. Google kräver tvåstegsverifiering på
-   kontot, och det här läget (Personal) går inte att ändra efteråt. Välj typen
-   iOS och paket-id `se.goodstuff.fgfmail`. Slå sedan på Gmail API i samma
-   projekt. Klient-id:t klistras in i appen. Det är ingen hemlighet, men lägg det
-   inte här.
-2. **OpenAI.** Skapa en API-nyckel på <https://platform.openai.com> i ett eget
-   projekt med en låg kostnadsgräns. Nyckeln klistras in i appen och sparas bara
-   i telefonens nyckelring.
-3. Fyll i namn och telefonnummer, tryck Klart och gör Kom igång tillsammans.
+1. **Mejlen.** Logga in med Google, med det Gmail-konto som appen ska läsa.
+2. **Hjälpen.** Logga in med ChatGPT. Kontot behöver ChatGPT Plus eller Pro, och
+   mejlen sammanfattas då med det abonnemanget. Utan abonnemang går det bra med
+   en egen nyckel från OpenAI i stället.
+3. **Vem hjälper till?** Välj dig själv i kontakterna. Går något fel visas en
+   knapp som ringer dig.
+4. Svara ja på telefonens frågor om mikrofon, taligenkänning och kontakter. Gör
+   sedan Kom igång tillsammans.
+
+Sidan öppnas igen genom att hålla in rubriken på första skärmen i tre sekunder.
+
+### Koden från Google
+
+Google kräver att appen har en egen kod (ett klient-id). Den görs en gång:
+öppna <https://console.cloud.google.com/auth/overview/personal> med det
+Gmail-konto som appen ska läsa. Google kräver tvåstegsverifiering på kontot, och
+det här läget (Personal) går inte att ändra efteråt. Välj typen iOS och paket-id
+`se.goodstuff.fgfmail`, och slå sedan på Gmail API i samma projekt.
+
+Koden är ingen hemlighet, men den ska inte stå i repot. Lägg den som hemligheten
+`GOOGLE_CLIENT_ID` under Settings, Secrets and variables, Actions. Då följer den
+med nästa bygge, och ingen behöver skriva in den. En kod i läget Personal gäller
+bara för kontot som gjorde den.
+
+### Föra över från en dator
+
+Saknar bygget koden, eller ska en egen nyckel från OpenAI användas, öppna
+`verktyg/forbered.html` i en webbläsare på datorn. Fyll i det som behövs och
+rikta telefonens kamera mot rutan. Sidan skickar ingenting, och appen tar bara
+emot en ruta medan den ställs in.
+
+En nyckel från OpenAI skapas på <https://platform.openai.com> i ett eget projekt
+med en låg kostnadsgräns. Nycklar och inloggningar sparas bara i telefonens
+nyckelring.
 
 ## Leverans till TestFlight
 
@@ -60,7 +84,7 @@ här görs en gång:
 
 1. Fyra hemligheter i repot under Settings, Secrets and variables, Actions:
    `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` (hela `.p8`-filen) och
-   `APPLE_TEAM_ID`. Nyckeln till App Store Connect behöver rollen Admin.
+   `APPLE_TEAM_ID`. `GOOGLE_CLIENT_ID` är valfri, se ovan. Nyckeln till App Store Connect behöver rollen Admin.
 2. Hos Apple: id:t `se.goodstuff.fgfmail` och en app-post i App Store Connect.
 
 Typsnittet är Atkinson Hyperlegible från Braille Institute, med licensen i

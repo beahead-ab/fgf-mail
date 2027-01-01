@@ -207,7 +207,7 @@ public final class Flode {
     static func text(_ f: Fel) -> String {
         switch f {
         case .ingetNat: "Telefonen når inte internet just nu. Vänta en stund och försök igen."
-        case .utloggad: "Mejlen behöver loggas in igen. Det behöver du hjälp med."
+        case .utloggad: "Appen behöver loggas in igen. Det behöver du hjälp med."
         case .mikrofon: "Jag kommer inte åt mikrofonen eller taligenkänningen. Du kan skriva i stället, eller be om hjälp."
         case .ai: "Jag kan inte tolka det du säger just nu. Försök igen om en stund."
         case .finnsInte, .annat: "Det är inte ditt fel. Försök igen om en stund."

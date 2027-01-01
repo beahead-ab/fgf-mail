@@ -6,11 +6,18 @@ import FoundationNetworking
 /// Sammanfattar, tolkar och skriver rent med OpenAI.
 public struct OpenAI: Hjarna {
     public static let modell = "gpt-6-luna"
-    let nyckel: String
+    /// Antingen användarens ChatGPT-abonnemang eller en egen nyckel.
+    enum Betalning: Sendable { case konto(ChatGPTNyckel), nyckel(String) }
+    let betalning: Betalning
     let transport: Transport
 
     public init(nyckel: String, transport: @escaping Transport = Nat.riktigt) {
-        self.nyckel = nyckel.trimmingCharacters(in: .whitespacesAndNewlines)
+        betalning = .nyckel(nyckel.trimmingCharacters(in: .whitespacesAndNewlines))
+        self.transport = transport
+    }
+
+    public init(konto: ChatGPTNyckel, transport: @escaping Transport = Nat.riktigt) {
+        betalning = .konto(konto)
         self.transport = transport
     }
 
@@ -90,27 +97,47 @@ public struct OpenAI: Hjarna {
 
     nonisolated(unsafe) static let lista: [String: Any] = ["type": "array", "items": ["type": "string"]]
 
-    private struct Svar: Decodable {
-        struct Val: Decodable { struct Text: Decodable { var content: String? }; var message: Text }
-        var choices: [Val]
+    private struct Handelse: Decodable {
+        struct Svar: Decodable { struct Felet: Decodable { var code: String? }; var error: Felet? }
+        var type: String
+        var text: String?
+        var response: Svar?
+    }
+
+    /// Plockar ut texten ur strömmen. Ger nil om svaret inte blev helt.
+    static func text(ur strom: Data) -> String? {
+        var text: String?
+        for rad in String(decoding: strom, as: UTF8.self).split(whereSeparator: \.isNewline) where rad.hasPrefix("data:") {
+            guard let h = try? JSONDecoder().decode(Handelse.self, from: Data(rad.dropFirst(5).utf8)) else { continue }
+            if h.type == "response.output_text.done" { text = h.text }
+            if h.type == "response.completed" { return text }
+        }
+        return nil
     }
 
     private func fraga<T: Decodable>(_ system: String, _ text: String, _ namn: String, _ falt: [String: Any]) async throws -> T {
-        var f = URLRequest(url: URL(string: "https://api.openai.com/v1/chat/completions")!, timeoutInterval: 45)
+        var f = URLRequest(url: URL(string: "https://api.openai.com/v1/responses")!, timeoutInterval: 45)
         f.httpMethod = "POST"
         f.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        f.setValue("Bearer " + nyckel, forHTTPHeaderField: "Authorization")
+        var modell = Self.modell
+        if case .konto(let k) = betalning { modell = try await k.valdModell() }
         f.httpBody = try JSONSerialization.data(withJSONObject: [
-            "model": Self.modell, "store": false, "reasoning_effort": "low",
-            "messages": [["role": "system", "content": system], ["role": "user", "content": text]],
-            "response_format": ["type": "json_schema", "json_schema": ["name": namn, "strict": true, "schema": ["type": "object", "properties": falt, "required": falt.keys.sorted(), "additionalProperties": false] as [String: Any]] as [String: Any]],
-        ])
+            "model": modell, "store": false, "stream": true, "reasoning": ["effort": "low"], "instructions": system,
+            "input": [["role": "user", "content": [["type": "input_text", "text": text]]] as [String: Any]],
+            "text": ["format": ["type": "json_schema", "name": namn, "strict": true, "schema": ["type": "object", "properties": falt, "required": falt.keys.sorted(), "additionalProperties": false] as [String: Any]] as [String: Any]],
+        ] as [String: Any])
         for forsok in 0... {
+            let nyckel = switch betalning {
+            case .nyckel(let n): n
+            case .konto(let k): try await k.aktuell()
+            }
+            f.setValue("Bearer " + nyckel, forHTTPHeaderField: "Authorization")
             let (data, kod) = try await transport(f)
             if kod == 200 {
-                guard let s = try? JSONDecoder().decode(Svar.self, from: data).choices.first?.message.content, let t = try? JSONDecoder().decode(T.self, from: Data(s.utf8)) else { throw Fel.ai }
+                guard let s = Self.text(ur: data), let t = try? JSONDecoder().decode(T.self, from: Data(s.utf8)) else { throw Fel.ai }
                 return t
             }
+            if kod == 401, forsok < 1, case .konto(let k) = betalning { _ = try await k.aktuell(tvinga: true); continue }
             guard forsok < 1, kod == 429 || kod >= 500 else { throw Fel.ai }
             try await Task.sleep(for: .seconds(1))
         }

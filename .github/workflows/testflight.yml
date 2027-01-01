@@ -91,6 +91,8 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      # Valfri. Finns den slipper den som ställer in appen skriva in koden från Google.
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v7
 
@@ -123,6 +125,7 @@ jobs:
               AD_HOC_CODE_SIGNING_ALLOWED=YES \
               CODE_SIGN_STYLE=Automatic \
               DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+              GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
               CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" > "$log" 2>&1; then
             grep -E "(error|fatal error):" "$log" | sort -u | head -n 100 || true
             tail -n 40 "$log"
