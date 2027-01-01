@@ -24,7 +24,7 @@ inte i en fil eller ett ärende, och för en enda leverans.
    ihop den först. Går det inte, säg det innan något startas.
 2. Pågår redan en leverans, följ den. Har inget i appen ändrats sedan den senaste
    lyckade, säg det och starta inget.
-3. Starta en gång: `gh api -X POST repos/beahead-ab/mailappen/actions/workflows/testflight.yml/dispatches -f ref=main`.
+3. Starta en gång, stående i den här klonen: `gh api -X POST repos/{owner}/{repo}/actions/workflows/testflight.yml/dispatches -f ref=main`.
 4. Följ körningen tills den är klar. Svara med byggnumret och vad som är nytt,
    eller vad som föll.
 5. Faller något, läs loggen och rätta felet. Starta om högst en gång. Ta aldrig

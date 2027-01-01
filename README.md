@@ -40,12 +40,12 @@ Prova frågorna till AI:n mot riktiga OpenAI (kostar någon krona):
 Görs en gång av den som hjälper till. Öppna sidan igen genom att hålla in
 rubriken på första skärmen i tre sekunder.
 
-1. **Google.** Logga in på <https://console.cloud.google.com> med det Gmail-konto
-   som appen ska läsa. Skapa ett projekt och slå på Gmail API. Öppna Google Auth
-   Platform och välj Personal som målgrupp. Det kräver tvåstegsverifiering på
-   kontot, och valet går inte att ändra. Skapa sedan en klient av typen iOS med
-   paket-id `se.goodstuff.fgfmail`. Klient-id:t klistras in i appen. Det är
-   ingen hemlighet, men lägg det inte här.
+1. **Google.** Öppna <https://console.cloud.google.com/auth/overview/personal>
+   med det Gmail-konto som appen ska läsa. Google kräver tvåstegsverifiering på
+   kontot, och det här läget (Personal) går inte att ändra efteråt. Välj typen
+   iOS och paket-id `se.goodstuff.fgfmail`. Slå sedan på Gmail API i samma
+   projekt. Klient-id:t klistras in i appen. Det är ingen hemlighet, men lägg det
+   inte här.
 2. **OpenAI.** Skapa en API-nyckel på <https://platform.openai.com> i ett eget
    projekt med en låg kostnadsgräns. Nyckeln klistras in i appen och sparas bara
    i telefonens nyckelring.
