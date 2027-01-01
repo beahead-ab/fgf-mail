@@ -23,7 +23,9 @@ struct Tangentbord: View {
                 HStack(spacing: luft) { ForEach(Array(rad), id: \.self) { c in tangent(String(c), namn: Self.namn[c]) { flode.tangent(String(c)) } } }
             }
             if stor {
-                HStack(spacing: luft) { hem; byt; mellanslag; sudda; klar }
+                // Mellanslag får den plats som blir över.
+                let b: CGFloat = liggande ? 1.5 : 1
+                HStack(spacing: luft) { hem.frame(width: 100 * b); byt.frame(width: 84 * b); mellanslag; sudda.frame(width: 118 * b); klar.frame(width: 104 * b) }
             } else {
                 HStack(spacing: luft) { byt.frame(width: 72); mellanslag; sudda.frame(width: 104) }
                 HStack(spacing: luft) { hem.frame(width: 120); klar }

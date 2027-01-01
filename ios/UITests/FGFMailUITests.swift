@@ -39,6 +39,8 @@ final class FGFMailUITests: XCTestCase {
         tryck("lyssna")
         rubrik("Anna")
         bild("02-mejl")
+        for _ in 0..<6 where !app.buttons["lasHela"].isHittable { tryck("merText") }
+        bild("02b-mer")
         tryck("lasHela")
         XCTAssertTrue(app.staticTexts["stycke4"].waitForExistence(timeout: 5))
         tryck("prata")

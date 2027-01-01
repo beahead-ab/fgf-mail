@@ -39,9 +39,9 @@ struct Matt {
         case .bred: antal > 3 ? 88 : 104
         case .halv: 108
         }
-        return h * skala * (stor ? 1.5 : 1)
+        return h * skala * (stor ? 1.35 : 1)
     }
-    var remsa: CGFloat { max(64, (stor ? 120 : 84) * skala) }
+    var remsa: CGFloat { max(64, (stor ? 110 : 84) * skala) }
     func knapptext(_ f: Knapp.Form, remsa: Bool) -> CGFloat {
         if liggande { return 42 }
         if stor { return remsa ? 44 : 52 }

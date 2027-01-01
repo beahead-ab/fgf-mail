@@ -172,6 +172,9 @@ struct Textyta: View {
     let fram: Color
     let bak: Color
     @State private var rutor: [Int: CGRect] = [:]
+    @State private var hojd: CGFloat = 0
+    /// Platsen för slutet av texten bland rutorna.
+    private let slut = -1
 
     private var storlek: CGFloat { skarm.skriver ? max(matt.stor ? 64 : 44, matt.text(flode.inst.steg)) : matt.text(flode.inst.steg) }
     private var radhojd: CGFloat { UIFont(name: "AtkinsonHyperlegible-Regular", size: storlek)?.lineHeight ?? storlek * 1.3 }
@@ -180,6 +183,41 @@ struct Textyta: View {
 
     var body: some View {
         ScrollViewReader { rulle in
+            VStack(spacing: 8) {
+                yta(rulle)
+                if merFinns { merText(rulle) }
+            }
+        }
+        .padding(.horizontal, -10)
+    }
+
+    private var merFinns: Bool { !skarm.skriver && hojd > 0 && (rutor[slut]?.minY ?? 0) > hojd + 4 }
+
+    /// Går en skärm ner, för den som har svårt att dra med fingret.
+    private func merText(_ rulle: ScrollViewProxy) -> some View {
+        Button { bladdra(rulle) } label: {
+            HStack(spacing: 14) {
+                Text("Mer text").atkinson(matt.stor ? 40 : 27, fet: true)
+                Image(systemName: "arrow.down").font(.system(size: matt.stor ? 36 : 25, weight: .bold)).accessibilityHidden(true)
+            }
+            .frame(maxWidth: .infinity, minHeight: matt.stor ? 76 : 56)
+            .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(fram, lineWidth: 4) }
+            .contentShape(.rect)
+        }
+        .buttonStyle(TryckStil()).padding(.horizontal, 10).accessibilityIdentifier("merText")
+    }
+
+    private func bladdra(_ rulle: ScrollViewProxy) {
+        // Det första stycket som inte syns helt hamnar överst.
+        guard let (k, r) = rutor.filter({ $0.key != slut && $0.value.maxY > hojd + 1 }).min(by: { $0.key < $1.key }) else { rulle.scrollTo("slut", anchor: .bottom); return }
+        if r.minY > 8 || r.height <= hojd { rulle.scrollTo(k, anchor: .top); return }
+        // Ett stycke som är längre än skärmen bläddras ett antal hela rader i taget.
+        let rad = radhojd + mellan
+        let steg = max(1, ((hojd - mellan) / rad).rounded(.down)) * rad
+        rulle.scrollTo(k, anchor: UnitPoint(x: 0, y: min(1, (steg - r.minY) / (r.height - hojd))))
+    }
+
+    private func yta(_ rulle: ScrollViewProxy) -> some View {
             ScrollView {
                 VStack(alignment: .leading, spacing: storlek * 0.5) {
                     ForEach(Array(flode.synligt.enumerated()), id: \.offset) { i, rad in
@@ -205,24 +243,24 @@ struct Textyta: View {
                         .buttonStyle(TryckStil()).padding(.horizontal, 10).accessibilityIdentifier("lasHela")
                     }
                     Color.clear.frame(height: 1).id("slut")
+                        .background(GeometryReader { g in Color.clear.preference(key: Rutor.self, value: [slut: g.frame(in: .named("text"))]) })
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.visible)
             .coordinateSpace(name: "text")
             .onPreferenceChange(Rutor.self) { r in Task { @MainActor in rutor = r } }
+            .background(GeometryReader { g in Color.clear.onChange(of: g.size.height, initial: true) { _, h in hojd = h } })
             .mask(alignment: .top) { GeometryReader { g in Rectangle().frame(height: synligHojd(g.size.height)) } }
             .onChange(of: flode.laser) { _, k in if let k, flode.inst.lage != .stort { rulle.scrollTo(k, anchor: .top) } }
             .onChange(of: flode.plats) { _, _ in rulle.scrollTo(0, anchor: .top) }
             .onChange(of: flode.skrivet) { _, _ in rulle.scrollTo("slut", anchor: .bottom) }
             .onChange(of: flode.hort) { _, _ in rulle.scrollTo("slut", anchor: .bottom) }
-        }
-        .padding(.horizontal, -10)
     }
 
     /// Klipper bort en halv rad längst ner, så att inga avhuggna bokstäver syns.
     private func synligHojd(_ hojd: CGFloat) -> CGFloat {
-        for r in rutor.values where r.minY < hojd && r.maxY > hojd + 1 {
+        for (k, r) in rutor where k != slut && r.minY < hojd && r.maxY > hojd + 1 {
             let rader = ((hojd - r.minY - mellan / 4) / (radhojd + mellan)).rounded(.down)
             return max(0, r.minY + rader * (radhojd + mellan) + mellan / 4)
         }

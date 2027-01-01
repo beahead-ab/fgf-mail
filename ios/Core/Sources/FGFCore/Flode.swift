@@ -134,7 +134,7 @@ public final class Flode {
             s = S("Du sa " + fragade, traffar.count == 1 ? "Menar du" : "Jag hittade \(traffar.count == 2 ? "två" : "tre")", traffar.map { Personer.beskriv($0) },
                   traffar.enumerated().map { Knapp(.person($0.offset), $0.element.visning, "person", .tom, .bred) } + [Knapp(.ingen, "Ingen", "xmark", .vit, .bred)])
         case .skriver:
-            s = S("", "Till " + (till?.visning ?? ""), [skrivet], [])
+            s = S("", "Till " + (till?.visning ?? vem), [skrivet], [])
             s.skriver = true
         case .svarPaFraga: s = S("Du frågade", vem, svar, [prata, nasta])
         case .hittat:
@@ -227,7 +227,9 @@ public final class Flode {
         case .pausa: pausad = laser; tysta()
         case .prata, .prataOm: lyssnaPaBrev()
         case .klar: Task { await klar() }
-        case .skriv: skrivet = ""; ga(.skriver)
+        case .skriv:
+            skrivet = ""
+            if case .garInte = svarPa?.svarsvag { ga(.garInteSvara) } else { ga(.skriver) }
         case .andra: ga(.skriver)
         case .skicka: skicka()
         case .angra: Task { await angra() }

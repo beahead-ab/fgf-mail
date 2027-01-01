@@ -236,6 +236,28 @@ struct SkenHjarna: Hjarna {
         await vanta("hör") { f.hort == "hej" }
         f.tryck(.klar)
         await vanta("nej") { f.plats == .garInteSvara }
+        f.tryck(.hem)
+        await vanta("hem") { f.plats == .hem || f.plats == .hamtar }
+    }
+
+    @Test func skriverSvarPaTangenterna() async {
+        let f = starta(SkenLada([Self.m("1", "Anna"), Self.m("2", "Banken", svar: .garInte)]))
+        await vanta("hem") { f.plats == .hem }
+        f.tryck(.lyssna)
+        f.tryck(.prata)
+        f.tryck(.skriv)
+        #expect(f.skarm.rubrik == "Till Anna")
+        f.tangent("J"); f.tangent("A")
+        f.tryck(.klar)
+        await vanta("granska") { f.plats == .granska }
+        #expect(f.skarm.stycken[1] == "Ja.")
+        f.tryck(.hem)
+        await vanta("hem") { f.plats == .hem }
+        f.tryck(.lyssna)
+        while f.skarm.rubrik == "Anna" { f.tryck(.nasta) }
+        f.tryck(.prata)
+        f.tryck(.skriv)
+        #expect(f.plats == .garInteSvara)
     }
 
     @Test func nyttMejlMedRostOchTangenter() async {
