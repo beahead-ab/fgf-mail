@@ -1,0 +1,158 @@
+name: Leverans till TestFlight
+
+# Startas för hand: Actions, Leverans till TestFlight, Run workflow.
+# Bygger appen för riktiga telefoner, låter Apple signera den och laddar upp den
+# till App Store Connect. Efter några minuter finns bygget i TestFlight.
+#
+# Ingen app laddas upp utan att ha klarat alla tryckprov och skärmbilder. Har
+# just den här appen redan klarat dem, på en pull request med etiketten
+# "alla prov", körs de inte igen. Annars körs de först, vilket tar nära en
+# halvtimme, och faller något prov laddas inget upp.
+#
+# Det som måste finnas först står i README under "Leverans till TestFlight".
+on:
+  workflow_dispatch:
+
+# En uppladdning i taget, så att byggena kommer till Apple i nummerordning.
+concurrency:
+  group: testflight
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Kontroll före leveransen
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tested: ${{ steps.tested.outputs.tested }}
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Stannar direkt, innan något byggs, om något saknas.
+      - name: Kontrollera inställningarna
+        run: |
+          missing=""
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Det här saknas under Settings, Secrets and variables, Actions:$missing"
+            exit 1
+          fi
+
+      - name: Har den här appen redan klarat alla prov?
+        id: tested
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          name="alla-prov-$(.github/scripts/appens-avtryck.sh)"
+          found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" \
+            --jq '[.artifacts[] | select(.expired | not)] | length')
+          if [ "$found" -gt 0 ]; then
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+            echo "Appen har redan klarat alla prov ($name)." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+            echo "Appen har inte klarat alla prov ($name). De körs nu, före uppladdningen." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  tests:
+    name: Alla prov
+    needs: check
+    if: needs.check.outputs.tested != 'true'
+    uses: ./.github/workflows/ios.yml
+    with:
+      full: true
+
+  deliver:
+    name: Bygg och ladda upp
+    needs: [check, tests]
+    # Bara när proven gick igenom nu, eller redan hade gjort det. Ett fallet
+    # eller avbrutet prov stoppar uppladdningen.
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (needs.tests.result == 'success' ||
+      (needs.tests.result == 'skipped' && needs.check.outputs.tested == 'true'))
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Lägg nyckeln till App Store Connect på plats
+        run: |
+          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          (umask 077 && printf '%s\n' "$ASC_PRIVATE_KEY" > "$key")
+          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
+
+      - name: Skapa projektfilen
+        run: |
+          xcodebuild -version
+          brew install xcodegen
+          cd ios && xcodegen generate
+
+      # Arkivet signeras bara lokalt här (ad hoc), så att appens rättigheter
+      # följer med utan att något certifikat behövs på byggmaskinen. Den
+      # riktiga signeringen gör Apple i nästa steg. Byggnumret är körningens
+      # nummer, så att varje uppladdning får ett högre än den förra.
+      - name: Bygg arkivet
+        run: |
+          log="$RUNNER_TEMP/archive.log"
+          if ! xcodebuild archive \
+              -project ios/FGFMail.xcodeproj \
+              -scheme FGFMail \
+              -configuration Release \
+              -destination "generic/platform=iOS" \
+              -archivePath "$RUNNER_TEMP/FGFMail.xcarchive" \
+              CODE_SIGN_IDENTITY=- \
+              AD_HOC_CODE_SIGNING_ALLOWED=YES \
+              CODE_SIGN_STYLE=Automatic \
+              DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
+              CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" > "$log" 2>&1; then
+            grep -E "(error|fatal error):" "$log" | sort -u | head -n 100 || true
+            tail -n 40 "$log"
+            exit 1
+          fi
+          tail -n 3 "$log"
+
+      # Apple signerar med ett certifikat som de själva förvarar (molnsignering)
+      # och tar emot bygget i samma steg.
+      - name: Signera och ladda upp till App Store Connect
+        run: |
+          options="$RUNNER_TEMP/ExportOptions.plist"
+          cp ios/ExportOptions.plist "$options"
+          /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" "$options"
+          log="$RUNNER_TEMP/export.log"
+          if ! xcodebuild -exportArchive \
+              -archivePath "$RUNNER_TEMP/FGFMail.xcarchive" \
+              -exportOptionsPlist "$options" \
+              -exportPath "$RUNNER_TEMP/export" \
+              -allowProvisioningUpdates \
+              -authenticationKeyPath "$ASC_KEY_PATH" \
+              -authenticationKeyID "$ASC_KEY_ID" \
+              -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$log" 2>&1; then
+            grep -E "error" "$log" | sort -u | head -n 100 || true
+            tail -n 40 "$log"
+            exit 1
+          fi
+          tail -n 5 "$log"
+          echo "Bygge $GITHUB_RUN_NUMBER är uppladdat. Det syns i TestFlight när Apple har behandlat det." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Ta bort nyckeln
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
