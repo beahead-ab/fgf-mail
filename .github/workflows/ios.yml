@@ -72,6 +72,11 @@ jobs:
             exit 1
           fi
           grep -E "/ios/(App|Core)/.*warning:" "$log" | sort -u | head -n 60 || true
+      # Den del av inloggningen som bara finns hos Apple provas här.
+      - name: Logikens prov på Mac
+        if: matrix.phone == 'iphone'
+        working-directory: ios/Core
+        run: swift test 2>&1 | tail -n 25
       - name: Tryckprov och skärmbilder
         if: env.FULL == 'true'
         run: |
