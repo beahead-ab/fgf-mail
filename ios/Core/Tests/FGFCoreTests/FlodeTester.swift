@@ -159,6 +159,26 @@ struct SkenHjarna: Hjarna {
         #expect(await Utkorg(lager: lager).antal == 0)
     }
 
+    /// Nästa konto får varken se eller skicka något från det förra.
+    @Test func utloggningGlommerAllt() async {
+        let gammal = SkenLada([Self.m("1", "Anna")])
+        await gammal.satt(felVidUtskick: .ingetNat)
+        await Utkorg(lager: lager).lagg(Utgaende(till: .init(namn: "Anna", adress: "a@x.se"), amne: "Hej", text: "Hemligt"))
+        let f = starta(gammal)
+        await vanta("hem") { f.plats == .hem }
+        await vanta("sparat") { lager.las("sammanfattningar") != nil && lager.las("personer") != nil && lager.las("utkorg") != nil }
+        await f.glom()
+        for namn in ["installningar", "sammanfattningar", "personer", "utkorg"] { #expect(lager.las(namn) == nil, "\(namn)") }
+        #expect(f.inst == Installningar())
+        let ny = SkenLada([])
+        f.inst.klarMedKomIgang = true
+        f.starta(brevlada: ny, hjarna: SkenHjarna())
+        await vanta("hem igen") { f.plats == .hem }
+        #expect(await ny.skickade.isEmpty)
+        #expect(await ny.utkast.isEmpty)
+        #expect(!f.skarm.stycken.joined().contains("Anna"))
+    }
+
     @Test func mejletLiggerKvarUtanNat() async {
         let lada = SkenLada([])
         await lada.satt(fel: .ingetNat)

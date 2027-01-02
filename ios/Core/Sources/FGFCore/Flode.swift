@@ -61,6 +61,8 @@ public final class Flode {
     private var larde: (hort: String, menat: String)?
     private var vantar = 0
     private var gang = 0
+    /// Byts när allt glöms, så att svar till ett utloggat konto inte sparas.
+    private var konto = 0
 
     public init(lager: any Lager, rost: any Rost, oron: any Oron) {
         self.lager = lager
@@ -79,6 +81,25 @@ public final class Flode {
         // Första gången räknas bara de senaste tre dagarnas mejl som nya, hur många olästa som än ligger där.
         if inst.startpunkt == nil { inst.startpunkt = nu.addingTimeInterval(-3 * 86_400) }
         if inst.klarMedKomIgang { hem() } else { ga(.ovText) }
+    }
+
+    /// Glömmer kontot och allt som är sparat om det, även mejl som väntar på att skickas.
+    public func glom() async {
+        tysta()
+        oron.avbryt()
+        konto += 1
+        brevlada = nil
+        hjarna = nil
+        hamtas.values.forEach { $0.cancel() }
+        hamtas = [:]
+        (ko, nyaMejl, nr, lasta, vantar) = ([], [], 0, [], 0)
+        (sammanfattningar, personer, traffar, kontakter, hamtadePersoner) = ([:], [], [], [], false)
+        (till, utkast, skickar, sparat, larde) = (nil, nil, nil, nil, nil)
+        (skrivet, hort, fragade, svar, ovar, nytt) = ("", "", "", [], false, false)
+        igen = {}
+        await utkorg.glom()
+        inst = Installningar()
+        ["installningar", "sammanfattningar", "personer", "utkorg"].forEach { lager.skriv($0, nil) }
     }
 
     // MARK: Skärmen
@@ -388,7 +409,10 @@ public final class Flode {
     private func hamtaPersoner() async {
         guard !hamtadePersoner, let brevlada else { return }
         hamtadePersoner = true
-        guard let p = try? await brevlada.personer() else { hamtadePersoner = false; return }
+        let k = konto
+        let p = try? await brevlada.personer()
+        guard k == konto else { return }
+        guard let p else { hamtadePersoner = false; return }
         personer = p
         lager.spara(p, "personer")
     }
@@ -436,12 +460,12 @@ public final class Flode {
     private func forbered(_ m: Mejl) -> Task<Sammanfattning, any Error> {
         if let s = ovar ? Ovningslada.sammanfattningar[m.id] : sammanfattningar[m.id] { return Task { s } }
         if let t = hamtas[m.id] { return t }
-        let hjarna = hjarna
+        let hjarna = hjarna, k = konto
         let t = Task { [weak self] in
-            defer { self?.hamtas[m.id] = nil }
+            defer { if self?.konto == k { self?.hamtas[m.id] = nil } }
             guard let hjarna else { throw Fel.ai }
             let s = try await hjarna.sammanfatta(m)
-            self?.minns(s, m.id)
+            if self?.konto == k { self?.minns(s, m.id) }
             return s
         }
         hamtas[m.id] = t

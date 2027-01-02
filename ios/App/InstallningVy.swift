@@ -86,7 +86,7 @@ struct InstallningVy: View {
         .alert("Logga ut och rensa?", isPresented: $fragarOmRensning) {
             Button("Logga ut och rensa", role: .destructive) { rensa() }
             Button("Avbryt", role: .cancel) {}
-        } message: { Text("Inloggningarna tas bort från den här enheten. Mejlen i Gmail påverkas inte.") }
+        } message: { Text("Inloggningarna och allt som appen har sparat tas bort från den här enheten, även mejl som väntar på att skickas. Mejlen i Gmail påverkas inte.") }
     }
 
     // MARK: En sak per skärm
@@ -362,14 +362,18 @@ struct InstallningVy: View {
 
     private func rensa() {
         Nyckelring.Namn.allCases.forEach { Nyckelring.spara(nil, $0) }
-        app.rensa()
-        app.pahittKlart = false
-        inst = app.flode.inst
-        mejl = false
-        hjalpen = false
-        ringSedd = false
-        andrar = false
-        byt(.mejl)
+        arbetar = true
+        Task {
+            await app.rensa()
+            app.pahittKlart = false
+            inst = app.flode.inst
+            mejl = false
+            hjalpen = false
+            ringSedd = false
+            andrar = false
+            arbetar = false
+            byt(.mejl)
+        }
     }
 }
 

@@ -92,6 +92,12 @@ public struct FilLager: Lager {
     public init(mapp: URL) {
         self.mapp = mapp
         try? FileManager.default.createDirectory(at: mapp, withIntermediateDirectories: true)
+        #if os(iOS)
+        // Mejlens innehåll ska inte följa med i säkerhetskopian.
+        var m = mapp, v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? m.setResourceValues(v)
+        #endif
     }
     public func las(_ namn: String) -> Data? { try? Data(contentsOf: mapp.appendingPathComponent(namn + ".json")) }
     public func skriv(_ namn: String, _ data: Data?) {

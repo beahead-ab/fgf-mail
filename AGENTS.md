@@ -14,6 +14,12 @@ En push startar aldrig en Mac. Etiketten `bygg` bygger appen en gång. Etiketten
 den när ändringen är klar och rör tryck eller utseende. Ta bort en etikett och
 sätt den igen för en ny körning.
 
+Etiketten `prova arkivet` bygger paketet för riktiga telefoner utan hemligheter.
+Sätt den när leveransflödet eller `ios/project.yml` har ändrats.
+
+Apples nycklar får bara finnas i det sista steget i `testflight.yml`. Lägg aldrig
+kod som hämtar, bygger eller installerar något i det jobbet.
+
 ## Kommandot "kör testflight"
 
 Skriver ägaren "kör testflight" i chatten är det ett uttryckligt ja till en

@@ -1,0 +1,107 @@
+name: Arkivet
+
+# Bygger appen för riktiga telefoner, utan någon behörighet hos Apple, och
+# kontrollerar paketet på en annan maskin. testflight.yml använder det före en
+# leverans. Etiketten "prova arkivet" kör samma sak på en pull request, med en
+# påhittad kod från Google. Inget signeras för Apple och inget laddas upp dit.
+on:
+  workflow_call:
+    inputs:
+      byggnummer:
+        type: string
+        required: true
+    secrets:
+      GOOGLE_CLIENT_ID:
+        required: true
+      APPLE_TEAM_ID:
+        required: true
+    outputs:
+      sha256:
+        description: Avtrycket av paketet som får laddas upp
+        value: ${{ jobs.bygg.outputs.sha256 }}
+  pull_request:
+    types: [labeled]
+permissions:
+  contents: read
+jobs:
+  bygg:
+    name: Bygg arkivet
+    if: github.event_name != 'pull_request' || github.event.label.name == 'prova arkivet'
+    runs-on: xcode-27
+    timeout-minutes: 40
+    outputs:
+      sha256: ${{ steps.paket.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Skapa projektfilen
+        run: |
+          xcodebuild -version
+          xcodegen=$(ios/scripts/hamta-xcodegen.sh)
+          cd ios && "$xcodegen" generate
+      # Arkivet får bara en lokal signatur (ad hoc), så att appens rättigheter
+      # följer med. Den ger ingen rätt att installera eller ladda upp något.
+      - name: Bygg
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID || 'prov.apps.googleusercontent.com' }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+          NUMMER: ${{ inputs.byggnummer || '1' }}
+        run: |
+          log="$RUNNER_TEMP/archive.log"
+          if ! xcodebuild archive \
+              -project ios/FGFMail.xcodeproj \
+              -scheme FGFMail \
+              -configuration Release \
+              -destination "generic/platform=iOS" \
+              -archivePath "$RUNNER_TEMP/FGFMail.xcarchive" \
+              CODE_SIGN_IDENTITY=- \
+              AD_HOC_CODE_SIGNING_ALLOWED=YES \
+              CODE_SIGN_STYLE=Automatic \
+              DEVELOPMENT_TEAM="$TEAM" \
+              GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
+              CURRENT_PROJECT_VERSION="$NUMMER" > "$log" 2>&1; then
+            grep -E "(error|fatal error):" "$log" | sort -u | head -n 100 || true
+            tail -n 40 "$log"
+            exit 1
+          fi
+          tail -n 3 "$log"
+      - name: Packa
+        id: paket
+        run: |
+          tar -C "$RUNNER_TEMP" -cf "$RUNNER_TEMP/arkiv.tar" FGFMail.xcarchive
+          echo "sha256=$(shasum -a 256 "$RUNNER_TEMP/arkiv.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: arkiv
+          path: ${{ runner.temp }}/arkiv.tar
+          retention-days: 1
+          if-no-files-found: error
+  kontroll:
+    name: Kontrollera arkivet
+    needs: bygg
+    runs-on: xcode-27
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: arkiv
+          path: ${{ runner.temp }}
+      - name: Avtryck, id, byggnummer och Google-kod
+        env:
+          SHA256: ${{ needs.bygg.outputs.sha256 }}
+          NUMMER: ${{ inputs.byggnummer || '1' }}
+        run: |
+          cd "$RUNNER_TEMP"
+          echo "$SHA256  arkiv.tar" | shasum -a 256 -c -
+          tar -xf arkiv.tar
+          app=FGFMail.xcarchive/Products/Applications/FGFMail.app
+          varde() { /usr/libexec/PlistBuddy -c "Print :$1" "$app/Info.plist"; }
+          [ "$(varde CFBundleIdentifier)" = se.goodstuff.fgfmail ] || { echo "::error::Fel id i arkivet"; exit 1; }
+          [ "$(varde CFBundleVersion)" = "$NUMMER" ] || { echo "::error::Fel byggnummer i arkivet"; exit 1; }
+          [[ "$(varde GoogleKlientID)" == ?*.apps.googleusercontent.com ]] || { echo "::error::Googles kod saknas i arkivet"; exit 1; }
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep -q "Signature=adhoc" || { echo "::error::Arkivet har en oväntad signatur"; exit 1; }
+          if find FGFMail.xcarchive -name "embedded.mobileprovision" -o -name "*.p8" | grep -q .; then echo "::error::Arkivet innehåller något som inte hör dit"; exit 1; fi
+          echo "Arkivet stämmer: bygge $NUMMER, $SHA256"

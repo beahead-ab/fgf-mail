@@ -81,13 +81,30 @@ nyckelring.
 
 `.github/workflows/testflight.yml` startas för hand under Actions, och bara när
 ägaren har sagt till. Har appen inte klarat alla tryckprov körs de först, och
-faller något laddas inget upp. Ett bygge i TestFlight går ut efter 90 dagar. Det
-här görs en gång:
+faller något laddas inget upp. Ett bygge i TestFlight går ut efter 90 dagar.
+
+Leveransen är delad, så att nyckeln till App Store Connect aldrig finns där kod
+hämtas, byggs eller provas:
+
+| Jobb | Gör | Har |
+| --- | --- | --- |
+| Kontroll före leveransen | Ser att skyddet och Google-koden finns | Google-koden |
+| Alla prov | Logiken, tryckproven och skärmbilderna | inget |
+| Arkivet | Bygger appen och kontrollerar paketet på en ny maskin | Google-koden och lagets id |
+| Signera och ladda upp | Jämför paketets avtryck, signerar och laddar upp | Apples nyckel, bara i sista steget |
+
+Alla jobb utgår från samma revision av `main`. Verktygen är låsta till fasta
+revisioner. Etiketten `prova arkivet` på en pull request provar jobbet Arkivet
+utan hemligheter, med en påhittad Google-kod.
+
+Det här görs en gång:
 
 1. Fem hemligheter i repot under Settings, Secrets and variables, Actions:
    `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` (hela `.p8`-filen),
    `APPLE_TEAM_ID` och `GOOGLE_CLIENT_ID`. Nyckeln till App Store Connect behöver rollen Admin.
-2. Hos Apple: id:t `se.goodstuff.fgfmail` och en app-post i App Store Connect.
+2. Miljön `testflight` under Settings, Environments, där bara grenen `main`
+   släpps in. Saknas den stannar leveransen innan något byggs.
+3. Hos Apple: id:t `se.goodstuff.fgfmail` och en app-post i App Store Connect.
 
 Typsnittet är Atkinson Hyperlegible från Braille Institute, med licensen i
 `ios/App/Fonts/OFL.txt`.
