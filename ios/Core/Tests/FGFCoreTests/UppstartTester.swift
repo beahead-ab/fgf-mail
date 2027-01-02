@@ -13,10 +13,21 @@ import Testing
         #expect(Uppstart.nasta(mejl: true, hjalpen: true, ring: true) == .lov)
     }
 
+    @Test func gmailSagerNej() async {
+        for (svar, fel) in [
+            (#"{"error":{"errors":[{"reason":"accessNotConfigured"}]}}"#, Fel.gmailAvstangt),
+            (#"{"error":{"errors":[{"reason":"insufficientPermissions"}]}}"#, .gmailNekat),
+            (#"{"error":{"status":"PERMISSION_DENIED"}}"#, .annat("Gmail 403")),
+        ] {
+            let nat = Skenat { f, _ in f.url!.host == "oauth2.googleapis.com" ? (#"{"access_token":"a","expires_in":3600}"#, 200) : (svar, 403) }
+            await #expect(throws: fel) { try await Gmail(klientID: "k", nyckel: "n", transport: nat.transport).sok(person: "", ord: "hej") }
+        }
+    }
+
     @Test func rutanFranDatorn() throws {
-        let f = try #require(Forberedelse(URL(string: "fgfmail://forbered?google=12-ab.apps.googleusercontent.com&openai=sk-prov&namn=Eva%20Ek&nummer=%2B46%2070-123")!))
-        #expect(f.google == "12-ab.apps.googleusercontent.com" && f.openAI == "sk-prov" && f.hjalpNamn == "Eva Ek" && f.hjalpNummer == "+46 70-123")
-        for fel in ["fgfmail://forbered", "fgfmail://annat?openai=sk-1", "https://forbered?openai=sk-1", "fgfmail://forbered?google=evil.example", "fgfmail://forbered?openai=hej", "fgfmail://forbered?nummer=070;x"] {
+        let f = try #require(Forberedelse(URL(string: "fgfmail://forbered?openai=sk-prov&namn=Eva%20Ek&nummer=%2B46%2070-123")!))
+        #expect(f.openAI == "sk-prov" && f.hjalpNamn == "Eva Ek" && f.hjalpNummer == "+46 70-123")
+        for fel in ["fgfmail://forbered", "fgfmail://annat?openai=sk-1", "https://forbered?openai=sk-1", "fgfmail://forbered?openai=hej", "fgfmail://forbered?nummer=070;x"] {
             #expect(Forberedelse(URL(string: fel)!) == nil, "\(fel)")
         }
     }

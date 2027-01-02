@@ -15,7 +15,6 @@ public enum Uppstart: Int, CaseIterable, Sendable {
 /// Det som kan förberedas på en dator och föras över genom att rikta kameran mot en ruta.
 /// Sidan som gör rutan är `verktyg/forbered.html`.
 public struct Forberedelse: Equatable, Sendable {
-    public var google: String?
     public var openAI: String?
     public var hjalpNamn: String?
     public var hjalpNummer: String?
@@ -27,13 +26,11 @@ public struct Forberedelse: Equatable, Sendable {
             let s = k.queryItems?.first { $0.name == n }?.value?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             return s.isEmpty || s.count > 400 ? nil : s
         }
-        google = v("google")
         openAI = v("openai")
         hjalpNamn = v("namn")
         hjalpNummer = v("nummer")
-        if let google, !google.hasSuffix(".apps.googleusercontent.com") { return nil }
         if let openAI, !openAI.hasPrefix("sk-") { return nil }
         if let hjalpNummer, !hjalpNummer.allSatisfy({ $0.isNumber || "+- ()".contains($0) }) { return nil }
-        if google == nil, openAI == nil, hjalpNummer == nil { return nil }
+        if openAI == nil, hjalpNummer == nil { return nil }
     }
 }

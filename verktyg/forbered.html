@@ -23,11 +23,6 @@
 <h1>Förbered FGF Mail</h1>
 <p>Fyll i det du har. Rikta sedan telefonens kamera mot rutan och tryck på FGF Mail när namnet visas. Appen ska vara installerad och stå på Ställ in appen. Ingenting skickas från den här sidan, och inget sparas.</p>
 
-<label for="google">Koden från Google
-  <small>Slutar på .apps.googleusercontent.com. Behövs bara om appen säger att en kod saknas.</small>
-</label>
-<input id="google" autocomplete="off" spellcheck="false">
-
 <label for="openai">Nyckeln från OpenAI
   <small>Börjar med sk-. Behövs bara om du inte loggar in med ChatGPT i appen.</small>
 </label>
@@ -2346,18 +2341,17 @@ var qrcode = function() {
 
 </script>
 <script>
-const falt = ["google", "openai", "namn", "nummer"].map((id) => document.getElementById(id));
+const falt = ["openai", "namn", "nummer"].map((id) => document.getElementById(id));
 const ruta = document.getElementById("ruta");
 const fel = document.getElementById("fel");
 
 // Samma regler som appen har, så att felet syns här och inte i telefonen.
 function adress() {
-  const [google, openai, namn, nummer] = falt.map((f) => f.value.trim());
-  if (google && !google.endsWith(".apps.googleusercontent.com")) throw "Koden från Google ska sluta på .apps.googleusercontent.com";
+  const [openai, namn, nummer] = falt.map((f) => f.value.trim());
   if (openai && !openai.startsWith("sk-")) throw "Nyckeln från OpenAI ska börja med sk-";
   if (nummer && !/^[0-9+() -]+$/.test(nummer)) throw "Telefonnumret får bara ha siffror, plus, mellanslag och bindestreck.";
-  if (!google && !openai && !nummer) return "";
-  const delar = Object.entries({ google, openai, namn, nummer }).filter(([, v]) => v);
+  if (!openai && !nummer) return "";
+  const delar = Object.entries({ openai, namn, nummer }).filter(([, v]) => v);
   return "fgfmail://forbered?" + delar.map(([k, v]) => k + "=" + encodeURIComponent(v)).join("&");
 }
 

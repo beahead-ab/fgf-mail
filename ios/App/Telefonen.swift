@@ -9,7 +9,7 @@ import UIKit
 
 /// Nycklarna ligger i telefonens nyckelring, aldrig i en fil.
 enum Nyckelring {
-    enum Namn: String, CaseIterable { case openAI, google, googleKlient, chatGPT, enhet }
+    enum Namn: String, CaseIterable { case openAI, google, chatGPT, enhet }
 
     private static func fraga(_ n: Namn) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "fgf-mail", kSecAttrAccount as String: n.rawValue]
@@ -104,9 +104,8 @@ final class ChatGPTWebb: NSObject, SFSafariViewControllerDelegate {
 
 /// Det som appen behöver för att nå Gmail och ChatGPT.
 enum Uppgifter {
-    /// Koden från Google. Den som kom från datorn går före den som följde med bygget.
+    /// Appens kod hos Google. Den följer med bygget och är samma för alla. Leveransen stannar om den saknas.
     static var googleKlient: String? {
-        if let egen = Nyckelring.las(.googleKlient) { return egen }
         let med = (Bundle.main.object(forInfoDictionaryKey: "GoogleKlientID") as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         return med.hasSuffix(".apps.googleusercontent.com") ? med : nil
     }

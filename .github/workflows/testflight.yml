@@ -36,6 +36,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v7
 
@@ -43,11 +44,21 @@ jobs:
       - name: Kontrollera inställningarna
         run: |
           missing=""
-          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY APPLE_TEAM_ID; do
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY APPLE_TEAM_ID GOOGLE_CLIENT_ID; do
             if [ -z "${!name}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
             echo "::error::Det här saknas under Settings, Secrets and variables, Actions:$missing"
+            exit 1
+          fi
+          # Utan rätt kod kan ingen logga in med Google i appen.
+          case "$GOOGLE_CLIENT_ID" in
+            *[[:space:]]*) ok="" ;;
+            ?*.apps.googleusercontent.com) ok=1 ;;
+            *) ok="" ;;
+          esac
+          if [ -z "$ok" ]; then
+            echo "::error::GOOGLE_CLIENT_ID ska sluta på .apps.googleusercontent.com, utan mellanslag eller radbrytning."
             exit 1
           fi
 
@@ -91,7 +102,7 @@ jobs:
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
       ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      # Valfri. Finns den slipper den som ställer in appen skriva in koden från Google.
+      # Appens kod hos Google, samma för alla som använder appen.
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
     steps:
       - uses: actions/checkout@v7

@@ -200,7 +200,7 @@ public final class Flode {
         case .utloggad: "Utloggad"
         case .mikrofon: "Jag hör inget"
         case .ai: "Hjälpen svarar inte"
-        case .finnsInte, .annat: "Det fungerar inte"
+        case .finnsInte, .gmailAvstangt, .gmailNekat, .annat: "Det fungerar inte"
         }
     }
 
@@ -210,7 +210,7 @@ public final class Flode {
         case .utloggad: "Appen behöver loggas in igen. Det behöver du hjälp med."
         case .mikrofon: "Jag kommer inte åt mikrofonen eller taligenkänningen. Du kan skriva i stället, eller be om hjälp."
         case .ai: "Jag kan inte tolka det du säger just nu. Försök igen om en stund."
-        case .finnsInte, .annat: "Det är inte ditt fel. Försök igen om en stund."
+        case .finnsInte, .gmailAvstangt, .gmailNekat, .annat: "Det är inte ditt fel. Försök igen om en stund."
         }
     }
 
