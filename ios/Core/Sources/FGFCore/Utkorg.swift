@@ -36,6 +36,12 @@ public actor Utkorg {
         return true
     }
 
+    /// Kastar allt som väntar. Körs när kontot loggas ut, så att inget skickas från nästa konto.
+    public func glom() {
+        poster = []
+        lager.skriv("utkorg", nil)
+    }
+
     /// Skickar allt som väntar. Ger felet om något blev kvar.
     @discardableResult
     public func skicka(med brevlada: any Brevlada) async -> Fel? {

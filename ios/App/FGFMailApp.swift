@@ -105,8 +105,5 @@ extension AppLage {
     func prova(takt: Int) async { await provrost.las("Så här låter det när jag läser dina mejl.", takt: takt) { _ in } }
 
     /// Glömmer allt som appen har sparat i enheten.
-    func rensa() {
-        ["installningar", "sammanfattningar", "personer"].forEach { lager.skriv($0, nil) }
-        flode.inst = Installningar()
-    }
+    func rensa() async { await flode.glom() }
 }

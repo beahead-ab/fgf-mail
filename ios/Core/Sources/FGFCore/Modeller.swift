@@ -107,6 +107,10 @@ public struct Utgaende: Codable, Hashable, Sendable, Identifiable {
 public enum Fel: Error, Equatable, Sendable {
     case ingetNat
     case utloggad
+    /// Gmail är inte påslaget för appen hos Google.
+    case gmailAvstangt
+    /// Den som loggade in lät inte appen läsa mejlen.
+    case gmailNekat
     case ai
     case mikrofon
     case finnsInte

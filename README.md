@@ -51,23 +51,25 @@ Görs en gång av den som hjälper till. Appen frågar om en sak per skärm:
 
 Sidan öppnas igen genom att hålla in rubriken på första skärmen i tre sekunder.
 
-### Koden från Google
+Första gången varnar Google för att appen inte är granskad. Tryck på Avancerat och
+sedan på länken längst ner, och kryssa i rutorna om Gmail.
 
-Google kräver att appen har en egen kod (ett klient-id). Den görs en gång:
-öppna <https://console.cloud.google.com/auth/overview/personal> med det
-Gmail-konto som appen ska läsa. Google kräver tvåstegsverifiering på kontot, och
-det här läget (Personal) går inte att ändra efteråt. Välj typen iOS och paket-id
-`se.goodstuff.fgfmail`, och slå sedan på Gmail API i samma projekt.
+### Appens kod hos Google
 
-Koden är ingen hemlighet, men den ska inte stå i repot. Lägg den som hemligheten
-`GOOGLE_CLIENT_ID` under Settings, Secrets and variables, Actions. Då följer den
-med nästa bygge, och ingen behöver skriva in den. En kod i läget Personal gäller
-bara för kontot som gjorde den.
+Den som använder appen möter aldrig Google Cloud. Appen har en enda kod (ett
+klient-id) som är samma för alla och följer med varje bygge. Den görs en gång, i
+ett vanligt Google-projekt: External, In production, med Gmail API påslaget och
+en klient av typen iOS med paket-id `se.goodstuff.fgfmail`. Ogranskad räcker den
+till 100 användare. Står projektet kvar i Testing loggas alla ut efter sju dagar.
+
+Koden är ingen hemlighet, men den står inte i repot. Den ligger som
+`GOOGLE_CLIENT_ID` under Settings, Secrets and variables, Actions. Saknas den
+stannar leveransen innan något byggs.
 
 ### Föra över från en dator
 
-Saknar bygget koden, eller ska en egen nyckel från OpenAI användas, öppna
-`verktyg/forbered.html` i en webbläsare på datorn. Fyll i det som behövs och
+Ska en egen nyckel från OpenAI användas går den att klistra in i appen, eller
+föra över med `verktyg/forbered.html`. Öppna sidan i en webbläsare på datorn och
 rikta telefonens kamera mot rutan. Sidan skickar ingenting, och appen tar bara
 emot en ruta medan den ställs in.
 
@@ -79,13 +81,30 @@ nyckelring.
 
 `.github/workflows/testflight.yml` startas för hand under Actions, och bara när
 ägaren har sagt till. Har appen inte klarat alla tryckprov körs de först, och
-faller något laddas inget upp. Ett bygge i TestFlight går ut efter 90 dagar. Det
-här görs en gång:
+faller något laddas inget upp. Ett bygge i TestFlight går ut efter 90 dagar.
 
-1. Fyra hemligheter i repot under Settings, Secrets and variables, Actions:
-   `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` (hela `.p8`-filen) och
-   `APPLE_TEAM_ID`. `GOOGLE_CLIENT_ID` är valfri, se ovan. Nyckeln till App Store Connect behöver rollen Admin.
-2. Hos Apple: id:t `se.goodstuff.fgfmail` och en app-post i App Store Connect.
+Leveransen är delad, så att nyckeln till App Store Connect aldrig finns där kod
+hämtas, byggs eller provas:
+
+| Jobb | Gör | Har |
+| --- | --- | --- |
+| Kontroll före leveransen | Ser att skyddet och Google-koden finns | Google-koden |
+| Alla prov | Logiken, tryckproven och skärmbilderna | inget |
+| Arkivet | Bygger appen och kontrollerar paketet på en ny maskin | Google-koden och lagets id |
+| Signera och ladda upp | Jämför paketets avtryck, signerar och laddar upp | Apples nyckel, bara i sista steget |
+
+Alla jobb utgår från samma revision av `main`. Verktygen är låsta till fasta
+revisioner. Etiketten `prova arkivet` på en pull request provar jobbet Arkivet
+utan hemligheter, med en påhittad Google-kod.
+
+Det här görs en gång:
+
+1. Fem hemligheter i repot under Settings, Secrets and variables, Actions:
+   `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_PRIVATE_KEY` (hela `.p8`-filen),
+   `APPLE_TEAM_ID` och `GOOGLE_CLIENT_ID`. Nyckeln till App Store Connect behöver rollen Admin.
+2. Miljön `testflight` under Settings, Environments, där bara grenen `main`
+   släpps in. Saknas den stannar leveransen innan något byggs.
+3. Hos Apple: id:t `se.goodstuff.fgfmail` och en app-post i App Store Connect.
 
 Typsnittet är Atkinson Hyperlegible från Braille Institute, med licensen i
 `ios/App/Fonts/OFL.txt`.

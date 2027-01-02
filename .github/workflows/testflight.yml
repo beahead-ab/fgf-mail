@@ -9,6 +9,11 @@ name: Leverans till TestFlight
 # "alla prov", körs de inte igen. Annars körs de först, vilket tar nära en
 # halvtimme, och faller något prov laddas inget upp.
 #
+# Nyckeln till App Store Connect finns bara i det sista steget i det sista
+# jobbet. Det jobbet hämtar ingen kod, installerar inget och bygger inget. Det
+# tar emot ett färdigt paket, kontrollerar avtrycket och låter Apple signera det.
+# Alla jobb utgår från samma revision av main, den som gällde när leveransen startades.
+#
 # Det som måste finnas först står i README under "Leverans till TestFlight".
 on:
   workflow_dispatch:
@@ -18,12 +23,12 @@ concurrency:
   group: testflight
   cancel-in-progress: false
 
-permissions:
-  contents: read
+permissions: {}
 
 jobs:
   check:
     name: Kontroll före leveransen
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -31,26 +36,35 @@ jobs:
       actions: read
     outputs:
       tested: ${{ steps.tested.outputs.tested }}
-    env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
-      # Stannar direkt, innan något byggs, om något saknas.
-      - name: Kontrollera inställningarna
+      # Stannar direkt, innan något byggs, om något saknas. Apples nycklar
+      # kontrolleras först i leveransen, för de ska inte finnas här.
+      - name: Är leveransen skyddad?
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/leverans-skyddad.sh
+
+      # Utan rätt kod kan ingen logga in med Google i appen.
+      - name: Finns appens kod hos Google?
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
         run: |
-          missing=""
-          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY APPLE_TEAM_ID; do
-            if [ -z "${!name}" ]; then missing="$missing $name"; fi
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::Det här saknas under Settings, Secrets and variables, Actions:$missing"
+          case "$GOOGLE_CLIENT_ID" in
+            *[[:space:]]*) ok="" ;;
+            ?*.apps.googleusercontent.com) ok=1 ;;
+            *) ok="" ;;
+          esac
+          if [ -z "$ok" ]; then
+            echo "::error::GOOGLE_CLIENT_ID saknas eller är fel. Den ska sluta på .apps.googleusercontent.com, utan mellanslag eller radbrytning."
             exit 1
           fi
 
+      # Bara märken från repots egna grenar räknas. En kopia av repot kan
+      # annars lämna ett märke med samma namn.
       - name: Har den här appen redan klarat alla prov?
         id: tested
         env:
@@ -58,7 +72,7 @@ jobs:
         run: |
           name="alla-prov-$(.github/scripts/appens-avtryck.sh)"
           found=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$name&per_page=100" \
-            --jq '[.artifacts[] | select(.expired | not)] | length')
+            --jq "[.artifacts[] | select((.expired | not) and .workflow_run.head_repository_id == $GITHUB_REPOSITORY_ID)] | length")
           if [ "$found" -gt 0 ]; then
             echo "tested=true" >> "$GITHUB_OUTPUT"
             echo "Appen har redan klarat alla prov ($name)." >> "$GITHUB_STEP_SUMMARY"
@@ -71,82 +85,94 @@ jobs:
     name: Alla prov
     needs: check
     if: needs.check.outputs.tested != 'true'
+    permissions:
+      contents: read
     uses: ./.github/workflows/ios.yml
     with:
       full: true
 
-  deliver:
-    name: Bygg och ladda upp
+  archive:
+    name: Arkivet
     needs: [check, tests]
     # Bara när proven gick igenom nu, eller redan hade gjort det. Ett fallet
-    # eller avbrutet prov stoppar uppladdningen.
+    # eller avbrutet prov stoppar leveransen.
     if: >-
       !cancelled() && needs.check.result == 'success' &&
       (needs.tests.result == 'success' ||
       (needs.tests.result == 'skipped' && needs.check.outputs.tested == 'true'))
-    runs-on: xcode-27
-    timeout-minutes: 45
-    env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
-      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      # Valfri. Finns den slipper den som ställer in appen skriva in koden från Google.
+    permissions:
+      contents: read
+    uses: ./.github/workflows/arkiv.yml
+    with:
+      # Körningens nummer, så att varje uppladdning får ett högre än den förra.
+      byggnummer: ${{ github.run_number }}
+    secrets:
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      # Lagets id är ingen behörighet. Det står i varje app från Apple.
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+  deliver:
+    name: Signera och ladda upp
+    needs: archive
+    if: "!cancelled() && needs.archive.result == 'success' && github.ref == 'refs/heads/main'"
+    runs-on: xcode-27
+    timeout-minutes: 30
+    environment: testflight
+    permissions: {}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          name: arkiv
+          path: ${{ runner.temp }}
 
-      - name: Lägg nyckeln till App Store Connect på plats
+      - name: Är det paketet som kontrollerades?
+        env:
+          SHA256: ${{ needs.archive.outputs.sha256 }}
         run: |
-          key="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
-          (umask 077 && printf '%s\n' "$ASC_PRIVATE_KEY" > "$key")
-          echo "ASC_KEY_PATH=$key" >> "$GITHUB_ENV"
-
-      - name: Skapa projektfilen
-        run: |
-          xcodebuild -version
-          brew install xcodegen
-          cd ios && xcodegen generate
-
-      # Arkivet signeras bara lokalt här (ad hoc), så att appens rättigheter
-      # följer med utan att något certifikat behövs på byggmaskinen. Den
-      # riktiga signeringen gör Apple i nästa steg. Byggnumret är körningens
-      # nummer, så att varje uppladdning får ett högre än den förra.
-      - name: Bygg arkivet
-        run: |
-          log="$RUNNER_TEMP/archive.log"
-          if ! xcodebuild archive \
-              -project ios/FGFMail.xcodeproj \
-              -scheme FGFMail \
-              -configuration Release \
-              -destination "generic/platform=iOS" \
-              -archivePath "$RUNNER_TEMP/FGFMail.xcarchive" \
-              CODE_SIGN_IDENTITY=- \
-              AD_HOC_CODE_SIGNING_ALLOWED=YES \
-              CODE_SIGN_STYLE=Automatic \
-              DEVELOPMENT_TEAM="$APPLE_TEAM_ID" \
-              GOOGLE_CLIENT_ID="$GOOGLE_CLIENT_ID" \
-              CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" > "$log" 2>&1; then
-            grep -E "(error|fatal error):" "$log" | sort -u | head -n 100 || true
-            tail -n 40 "$log"
-            exit 1
-          fi
-          tail -n 3 "$log"
+          cd "$RUNNER_TEMP"
+          echo "$SHA256  arkiv.tar" | shasum -a 256 -c -
+          tar -xf arkiv.tar
 
       # Apple signerar med ett certifikat som de själva förvarar (molnsignering)
-      # och tar emot bygget i samma steg.
+      # och tar emot bygget i samma steg. Nyckeln finns bara här.
       - name: Signera och ladda upp till App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
+          missing=""
+          for name in ASC_KEY_ID ASC_ISSUER_ID ASC_PRIVATE_KEY APPLE_TEAM_ID; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Det här saknas under Settings, Secrets and variables, Actions:$missing"
+            exit 1
+          fi
+          key="$RUNNER_TEMP/AuthKey.p8"
+          trap 'rm -f "$key"' EXIT
+          (umask 077 && printf '%s\n' "$ASC_PRIVATE_KEY" > "$key")
+          unset ASC_PRIVATE_KEY
           options="$RUNNER_TEMP/ExportOptions.plist"
-          cp ios/ExportOptions.plist "$options"
-          /usr/libexec/PlistBuddy -c "Add :teamID string $APPLE_TEAM_ID" "$options"
+          cat > "$options" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>method</key><string>app-store-connect</string>
+          <key>destination</key><string>upload</string>
+          <key>signingStyle</key><string>automatic</string>
+          <key>manageAppVersionAndBuildNumber</key><false/>
+          <key>teamID</key><string>$APPLE_TEAM_ID</string>
+          </dict></plist>
+          PLIST
           log="$RUNNER_TEMP/export.log"
           if ! xcodebuild -exportArchive \
               -archivePath "$RUNNER_TEMP/FGFMail.xcarchive" \
               -exportOptionsPlist "$options" \
               -exportPath "$RUNNER_TEMP/export" \
               -allowProvisioningUpdates \
-              -authenticationKeyPath "$ASC_KEY_PATH" \
+              -authenticationKeyPath "$key" \
               -authenticationKeyID "$ASC_KEY_ID" \
               -authenticationKeyIssuerID "$ASC_ISSUER_ID" > "$log" 2>&1; then
             grep -E "error" "$log" | sort -u | head -n 100 || true
@@ -154,8 +180,4 @@ jobs:
             exit 1
           fi
           tail -n 5 "$log"
-          echo "Bygge $GITHUB_RUN_NUMBER är uppladdat. Det syns i TestFlight när Apple har behandlat det." >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Ta bort nyckeln
-        if: always()
-        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8
+          echo "Bygge $GITHUB_RUN_NUMBER från $GITHUB_SHA är uppladdat. Det syns i TestFlight när Apple har behandlat det." >> "$GITHUB_STEP_SUMMARY"

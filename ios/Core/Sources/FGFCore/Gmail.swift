@@ -105,6 +105,8 @@ public actor Gmail: Brevlada {
             case 200..<300: return data
             case 401 where forsok == 0: _ = try await aktuellToken(tvinga: true)
             case 401: throw Fel.utloggad
+            case 403 where ["accessNotConfigured", "SERVICE_DISABLED"].contains(where: String(decoding: data, as: UTF8.self).contains): throw Fel.gmailAvstangt
+            case 403 where ["insufficientPermissions", "ACCESS_TOKEN_SCOPE_INSUFFICIENT"].contains(where: String(decoding: data, as: UTF8.self).contains): throw Fel.gmailNekat
             case 404: throw Fel.finnsInte
             // Ett utskick provas aldrig om här. Det gör utkorgen, som vet vad som redan är skickat.
             case 429 where forsok < 2 && skicka == nil, 500..<600 where forsok < 2 && skicka == nil:

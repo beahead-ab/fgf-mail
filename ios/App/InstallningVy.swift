@@ -4,7 +4,7 @@ import SwiftUI
 /// Görs en gång av den som hjälper till, med en sak per skärm.
 /// Öppnas igen genom att hålla in rubriken på första skärmen i tre sekunder.
 struct InstallningVy: View {
-    enum Sida: Equatable { case oversikt, mejl, kod, hjalpen, nyckel, ring, lov }
+    enum Sida: Equatable { case oversikt, mejl, hjalpen, nyckel, ring, lov }
 
     private struct Besked: Error { let text: String }
 
@@ -81,12 +81,12 @@ struct InstallningVy: View {
             Button("Lägg in") { taEmot(f) }
             Button("Avbryt", role: .cancel) { app.forberett = nil }
         } message: { f in
-            Text([f.google != nil ? "Koden från Google" : nil, f.openAI != nil ? "Nyckeln från OpenAI" : nil, f.hjalpNummer != nil ? "Numret att ringa" : nil].compactMap { $0 }.joined(separator: ", "))
+            Text([f.openAI != nil ? "Nyckeln från OpenAI" : nil, f.hjalpNummer != nil ? "Numret att ringa" : nil].compactMap { $0 }.joined(separator: ", "))
         }
         .alert("Logga ut och rensa?", isPresented: $fragarOmRensning) {
             Button("Logga ut och rensa", role: .destructive) { rensa() }
             Button("Avbryt", role: .cancel) {}
-        } message: { Text("Inloggningarna tas bort från den här enheten. Mejlen i Gmail påverkas inte.") }
+        } message: { Text("Inloggningarna och allt som appen har sparat tas bort från den här enheten, även mejl som väntar på att skickas. Mejlen i Gmail påverkas inte.") }
     }
 
     // MARK: En sak per skärm
@@ -94,10 +94,9 @@ struct InstallningVy: View {
     private var texter: (over: String, rubrik: String, text: String) {
         let steg = { (n: Int) in andrar ? "Ändra" : "Steg \(n) av 4" }
         return switch sida {
-        case .mejl: (steg(1), "Mejlen", "Appen läser och skickar mejl med Gmail. Logga in med det Gmail-konto som appen ska läsa.")
-        case .kod: (steg(1), "En kod saknas", "Google kräver en kod som görs en gång på en dator. Öppna sidan Förbered på datorn och rikta kameran mot rutan. Du kan också klistra in koden här.")
+        case .mejl: (steg(1), "Mejlen", "Appen läser och skickar mejl med Gmail. Logga in med det konto som appen ska läsa.\n\nVarnar Google för appen? Tryck på Avancerat och sedan på länken längst ner. Kryssa i rutorna om Gmail.")
         case .hjalpen: (steg(2), "Hjälpen", "ChatGPT kortar ner mejlen och skriver rent det som pratas in. Mejlens text skickas dit. Kontot behöver ChatGPT Plus eller Pro.")
-        case .nyckel: (steg(2), "Egen nyckel", "Har du en nyckel från OpenAI i stället? Öppna sidan Förbered på datorn och rikta kameran mot rutan. Du kan också klistra in nyckeln här.")
+        case .nyckel: (steg(2), "Egen nyckel", "Har du en nyckel från OpenAI? Klistra in den här. Har du ingen går du tillbaka och loggar in med ChatGPT.")
         case .ring where !inst.hjalpNummer.isEmpty && !skriverSjalv: (steg(3), "Vem hjälper till?", "\(inst.hjalpNamn.isEmpty ? "Hjälpen" : inst.hjalpNamn) har nummer \(inst.hjalpNummer). Går något fel visas en knapp som ringer dit.")
         case .ring: (steg(3), "Vem hjälper till?", "Går något fel visas en knapp som ringer dig. Välj dig själv i kontakterna.")
         case .lov: (steg(4), "Nästan klart", "Nu frågar telefonen om mikrofonen, taligenkänningen och kontakterna. Svara ja på alla tre.")
@@ -111,7 +110,6 @@ struct InstallningVy: View {
         rubrik(t.rubrik, stor)
         Text(t.text).atkinson(stor ? 36 : 26).lineSpacing(stor ? 10 : 7).fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("forklaring")
         switch sida {
-        case .kod: ruta("Koden från Google", $falt, stor, "kod")
         case .nyckel: ruta("Nyckeln från OpenAI", $falt, stor, "nyckel", hemlig: true)
         case .ring where skriverSjalv:
             ruta("Ditt namn", $inst.hjalpNamn, stor, "hjalpNamn", stora: true)
@@ -151,9 +149,6 @@ struct InstallningVy: View {
         case .mejl:
             Valknapp("Logga in med Google", "envelope.fill", "google", stor, gul: true) { loggaInGoogle() }
             if andrar { tillbaka(stor, till: .oversikt) }
-        case .kod:
-            Valknapp("Klar", "checkmark", "klar", stor, gul: true) { sparaKod() }
-            tillbaka(stor, till: .mejl)
         case .hjalpen:
             Valknapp("Logga in med ChatGPT", "sparkles", "chatgpt", stor, gul: true) { loggaInChatGPT() }
             Valknapp("Jag har en nyckel", "key.fill", "egenNyckel", stor) { byt(.nyckel) }
@@ -255,20 +250,27 @@ struct InstallningVy: View {
 
     private func loggaInGoogle() {
         if app.pahitt { mejl = true; vidare(); return }
-        guard let klient = Uppgifter.googleKlient else { byt(.kod); return }
-        gor("Inloggningen hos Google blev inte klar. Kontrollera att det är rätt Gmail-konto och försök igen.") {
-            Nyckelring.spara(try await google.loggaIn(klientID: klient), .google)
+        guard let klient = Uppgifter.googleKlient else { besked = "Den här versionen av appen kan inte logga in hos Google. Hämta en nyare i TestFlight."; return }
+        gor("Inloggningen hos Google blev inte klar. Försök igen.") {
+            let nyckel = try await google.loggaIn(klientID: klient)
+            // Läser direkt, så att ett fel syns här och inte i sista steget.
+            do { _ = try await Gmail(klientID: klient, nyckel: nyckel).sok(person: "", ord: "hej") } catch {
+                throw gmailBesked(error)
+            }
+            Nyckelring.spara(nyckel, .google)
             mejl = true
             vidare()
         }
     }
 
-    private func sparaKod() {
-        let kod = falt.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard kod.hasSuffix(".apps.googleusercontent.com") else { besked = "Koden från Google slutar på .apps.googleusercontent.com"; return }
-        Nyckelring.spara(kod, .googleKlient)
-        byt(.mejl)
-        loggaInGoogle()
+    private func gmailBesked(_ error: any Error) -> any Error {
+        switch Fel(error) {
+        case .ingetNat: error
+        case .utloggad: Besked(text: "Gmail behöver loggas in igen.")
+        case .gmailNekat: Besked(text: "Appen fick inte läsa mejlen. Logga in igen och kryssa i rutorna om Gmail när Google frågar.")
+        case .gmailAvstangt: Besked(text: "Gmail är inte påslaget för appen. Det måste den som gör appen ordna.")
+        default: Besked(text: "Gmail svarar inte. Försök igen om en stund.")
+        }
     }
 
     private func loggaInChatGPT() {
@@ -318,12 +320,6 @@ struct InstallningVy: View {
     /// Det som kom från datorn läggs in, och sedan fortsätter stegen där något saknas.
     private func taEmot(_ f: Forberedelse) {
         app.forberett = nil
-        if let kod = f.google, kod != Nyckelring.las(.googleKlient) {
-            Nyckelring.spara(kod, .googleKlient)
-            // En inloggning hör ihop med sin kod.
-            Nyckelring.spara(nil, .google)
-            mejl = false
-        }
         if let nyckel = f.openAI {
             Nyckelring.spara(nyckel, .openAI)
             Nyckelring.spara(nil, .chatGPT)
@@ -334,7 +330,7 @@ struct InstallningVy: View {
             inst.hjalpNamn = f.hjalpNamn ?? ""
             ringSedd = true
         }
-        if sida == .kod || sida == .nyckel || !andrar { vidare() }
+        if sida == .nyckel || !andrar { vidare() }
     }
 
     /// Provar båda kopplingarna, så att felet syns för den som kan rätta det, och släpper sedan in i appen.
@@ -348,7 +344,7 @@ struct InstallningVy: View {
                 guard Fel(error) != .ingetNat else { throw error }
                 mejl = false
                 byt(.mejl)
-                throw Besked(text: Fel(error) == .utloggad ? "Gmail behöver loggas in igen." : "Gmail svarar inte. Kontrollera att Gmail API är påslaget för koden, och logga in igen.")
+                throw gmailBesked(error)
             }
             do { _ = try await hjarna.renskriv("hej hej", svarPa: nil) } catch {
                 guard Fel(error) != .ingetNat else { throw error }
@@ -366,14 +362,18 @@ struct InstallningVy: View {
 
     private func rensa() {
         Nyckelring.Namn.allCases.forEach { Nyckelring.spara(nil, $0) }
-        app.rensa()
-        app.pahittKlart = false
-        inst = app.flode.inst
-        mejl = false
-        hjalpen = false
-        ringSedd = false
-        andrar = false
-        byt(.mejl)
+        arbetar = true
+        Task {
+            await app.rensa()
+            app.pahittKlart = false
+            inst = app.flode.inst
+            mejl = false
+            hjalpen = false
+            ringSedd = false
+            andrar = false
+            arbetar = false
+            byt(.mejl)
+        }
     }
 }
 
