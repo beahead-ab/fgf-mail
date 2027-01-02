@@ -22,6 +22,7 @@ struct InstallningVy: View {
     @State private var besked = ""
     @State private var fragarOmRensning = false
     @State private var visarForberett = false
+    @State private var enkelRost = false
     @State private var google = GoogleWebb()
     @State private var chatgpt = ChatGPTWebb()
     @State private var kontakter = Kontaktvaljare()
@@ -71,6 +72,10 @@ struct InstallningVy: View {
         }
         .background(Color.natt.ignoresSafeArea())
         .foregroundStyle(.white)
+        .task {
+            guard !app.pahitt else { return }
+            enkelRost = await Task.detached { Upplasare.harBaraEnkelRost() }.value
+        }
         .onChange(of: app.forberett, initial: true) { _, f in visarForberett = f != nil }
         .alert("Lägga in det som förbereddes på datorn?", isPresented: $visarForberett, presenting: app.forberett) { f in
             Button("Lägg in") { taEmot(f) }
@@ -206,7 +211,7 @@ struct InstallningVy: View {
             }
             .pickerStyle(.segmented)
             .onChange(of: inst.takt) { _, takt in Task { await app.prova(takt: takt) } }
-            if Upplasare.rost?.quality == .default {
+            if enkelRost {
                 Text("Rösten blir bättre om du hämtar en förbättrad svensk röst under Inställningar, Hjälpmedel, Talat innehåll, Röster.").atkinson(stor ? 22 : 18).fixedSize(horizontal: false, vertical: true)
             }
         }

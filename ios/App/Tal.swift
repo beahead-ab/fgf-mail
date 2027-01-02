@@ -14,7 +14,10 @@ final class Upplasare: NSObject, Rost, AVSpeechSynthesizerDelegate {
         synt.delegate = self
     }
 
-    static var rost: AVSpeechSynthesisVoice? {
+    /// Att fråga efter rösterna kan ta flera sekunder, så det får aldrig göras medan en skärm ritas.
+    nonisolated static func harBaraEnkelRost() -> Bool { rost?.quality == .default }
+
+    nonisolated static var rost: AVSpeechSynthesisVoice? {
         AVSpeechSynthesisVoice.speechVoices().filter { $0.language == "sv-SE" }.max { $0.quality.rawValue < $1.quality.rawValue } ?? AVSpeechSynthesisVoice(language: "sv-SE")
     }
 
